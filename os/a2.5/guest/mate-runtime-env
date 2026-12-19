@@ -1,0 +1,148 @@
+#!/bin/sh
+set -eu
+
+export PATH=/bin:/usr/bin:/usr/sbin
+umask 077
+
+BB=/bin/busybox
+R=/opt/runtime
+STATE=/run/mate-runtime.prepared
+LOCK=/run/mate-runtime-env.lock
+
+fail() {
+    echo "[runtime-env] ERROR: $*" >&2
+    exit 1
+}
+
+mounted() {
+    grep -q " $1 " /proc/mounts
+}
+
+runtime_mounted() {
+    grep -q " $R squashfs " /proc/mounts
+}
+
+prepared() {
+    test -f "$STATE" || return 1
+
+    for d in tmp run proc sys dev; do
+        mounted "$R/$d" || return 1
+    done
+}
+
+release_env() {
+    for d in dev sys proc run tmp; do
+        if mounted "$R/$d"; then
+            umount "$R/$d" || return 1
+        fi
+    done
+
+    rm -f "$STATE"
+}
+
+prepare_env() {
+    runtime_mounted || fail "runtime offline"
+
+    if prepared; then
+        echo "A24 environment: PREPARED"
+        return 0
+    fi
+
+    test ! -e "$STATE" || fail "inconsistent state"
+
+    for d in tmp run proc sys dev; do
+        test -d "$R/$d" || fail "missing $d"
+        if mounted "$R/$d"; then
+            fail "unexpected mount: $d"
+        fi
+    done
+
+    trap 'release_env || echo "[runtime-env] rollback incomplete" >&2' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    mount -t tmpfs \
+        -o nosuid,nodev,mode=1777,size=256m \
+        tmpfs "$R/tmp"
+
+    mount -t tmpfs \
+        -o nosuid,nodev,noexec,mode=755,size=32m \
+        tmpfs "$R/run"
+
+    mount -t proc \
+        -o ro,nosuid,nodev,noexec \
+        proc "$R/proc"
+
+    mount -t sysfs \
+        -o ro,nosuid,nodev,noexec \
+        sysfs "$R/sys"
+
+    mount -t tmpfs \
+        -o nosuid,noexec,mode=755,size=1m \
+        tmpfs "$R/dev"
+
+    "$BB" mknod -m 666 "$R/dev/null" c 1 3
+    "$BB" mknod -m 666 "$R/dev/zero" c 1 5
+    "$BB" mknod -m 666 "$R/dev/random" c 1 8
+    "$BB" mknod -m 666 "$R/dev/urandom" c 1 9
+    "$BB" mknod -m 666 "$R/dev/tty" c 5 0
+
+    ln -s /proc/self/fd "$R/dev/fd"
+    ln -s /proc/self/fd/0 "$R/dev/stdin"
+    ln -s /proc/self/fd/1 "$R/dev/stdout"
+    ln -s /proc/self/fd/2 "$R/dev/stderr"
+
+    touch "$STATE"
+
+    trap - EXIT HUP INT TERM
+
+    echo "A24 environment: PREPARED"
+}
+
+test "$(id -u)" = 0 || fail "root required"
+
+mkdir "$LOCK" || fail "manager locked"
+trap 'rmdir "$LOCK"' EXIT
+trap 'exit 1' HUP INT TERM
+
+case "${1:-status}" in
+    status)
+        if prepared; then
+            echo "A24 environment: PREPARED"
+        elif test -e "$STATE"; then
+            fail "inconsistent state"
+        else
+            echo "A24 environment: INACTIVE"
+        fi
+        ;;
+
+    prepare)
+        # Isolate rollback traps from the manager lock.
+        ( prepare_env )
+        ;;
+
+    release)
+        test ! -e /run/mate/server.pid ||
+            fail "inference server state exists"
+
+        release_env || fail "environment busy"
+
+        echo "A24 environment: INACTIVE"
+        ;;
+
+    enter)
+        prepared || fail "environment not prepared"
+
+        "$BB" chroot "$R" /bin/sh -c '
+            export PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin
+            export HOME=/tmp
+            export TERM=vt100
+            cd /tmp
+            exec /bin/sh -i
+        '
+        ;;
+
+    *)
+        echo "Usage: mate-runtime-env status|prepare|release|enter"
+        exit 2
+        ;;
+esac

@@ -1,0 +1,6 @@
+33d80ab907f412f16e9d91cc9bca2a10c20a089d8f760455d564d5f42aa16e0c  ./usr/bin/sudo
+f04ae6a47f0fc79e59d47eb91d67bc5abcd4a40ff1bda47ae112e7cf66885326  ./usr/libexec/sudo/libsudo_util.so.0.0.0
+7e748ead683e8a8324a04d0ce9e69a72b035cb455787340b1297ea38d81c2a39  ./usr/libexec/sudo/sudo_intercept.so
+efcd4a1d84fcabd49f9870018cf8fd413078cdcccc86f024bec6aadae191f0ed  ./usr/libexec/sudo/sudo_noexec.so
+d3d9c5e122ad89789aa721c47196bc99abf104d2e429dfb495a5c90c51fda116  ./usr/libexec/sudo/sudoers.so
+35031e80a712dd9cad1377f5057ec353c323bae5ee93c62a0b94f37c2283f217  ./usr/sbin/visudo

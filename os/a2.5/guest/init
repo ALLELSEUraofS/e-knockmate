@@ -1,0 +1,181 @@
+#!/bin/sh
+# Modified NuraOS /init, 2026-12-18. See upstream/LICENSE and init.patch.
+export PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 PATH=/bin:/usr/bin:/usr/sbin HOME=/ TERM=vt100
+umask 022
+log() { echo "[init] $*"; }
+die() {
+    echo "[init] STOP: $*" >&2
+    poweroff -f
+    while :; do sleep 60; done
+}
+chmod 755 / || die root-permissions
+log "e-Knockmate / A2.5 Keymap Trial"
+# ----- Essential virtual filesystems -----
+log "mounting proc ..."
+mount -t proc proc /proc || die "failed to mount /proc"
+
+log "mounting sysfs ..."
+mount -t sysfs sysfs /sys || die "failed to mount /sys"
+
+log "mounting devtmpfs ..."
+mount -t devtmpfs devtmpfs /dev || die "failed to mount /dev"
+exec </dev/console >/dev/console 2>&1
+mkdir -p /dev/pts
+mount -t devpts -o gid=5,mode=620 devpts /dev/pts || die devpts
+mount -t tmpfs -o nosuid,nodev,mode=1777,size=16m tmpfs /tmp || die tmp
+mount -t tmpfs -o nosuid,nodev,mode=755,size=8m tmpfs /run || die run
+read -r flags </proc/cmdline
+case " $flags " in *" enok.failtest "*) die simulated ;; esac
+. /etc/drivers
+device=$(python3 -I -S /etc/select.py) || die home-selection
+mount -t ext4 -o nodev,nosuid,noexec,noatime "$device" /home || die home-mount
+log "MATEHOME mounted"
+prepare(){
+    if ! test -e "/home/$1"; then
+        mkdir "/home/$1" && chmod 700 "/home/$1" && chown "$2:$2" "/home/$1" || die mkdir
+    fi
+    test -d "/home/$1" && test ! -L "/home/$1" &&
+    test "$(stat -c '%u:%g:%a' "/home/$1")" = "$2:$2:700" || die permissions
+}
+case " $flags " in
+  *" enok.loan "*)
+    scratch=$(python3 -I -S /etc/select.py loan) || die loan-selection
+    mkdir /work && mount -t ext4 -o nodev,nosuid,noexec,noatime "$scratch" /work || die loan-mount
+    mkdir /work/guest && chmod 700 /work/guest && chown 1000:1000 /work/guest || die loan-permissions
+    log "MATEWORK mounted"
+    ;;
+esac
+prepare guest 1000
+prepare catalnid 1101
+prepare root 0
+prepare allelse 1001
+
+mkdir -p /run/sudo /run/sudo/ts || die sudo-rundir
+chmod 700 /run/sudo /run/sudo/ts || die sudo-permissions
+
+shutdown_clean(){
+    /bin/mate-runtime umount || die runtime-unmount
+    sync
+    if test -d /work; then
+        umount /work || die loan-unmount
+    fi
+    umount /home || die unmount
+    log "MATEHOME clean"
+    poweroff -f
+    while :; do sleep 60; done
+}
+
+echo
+echo "e-Knockmate / A2.5 Keymap Trial"
+echo "Keyboard layout:"
+echo "[1] US (pc105)"
+echo "[2] Japanese (JIS 106)"
+echo "[3] Keep kernel default"
+printf "Select [1]: "
+
+setsid cttyhack sh -c '
+    stty sane
+    read -r layout || exit 1
+    printf "%s" "$layout" > /run/keymap-choice
+' || log "Keyboard selection failed"
+
+layout=3
+if test -f /run/keymap-choice; then
+    layout=$(cat /run/keymap-choice)
+fi
+
+case "$layout" in
+    ""|1) map=/etc/keymaps/us.bmap ;;
+    2) map=/etc/keymaps/jp106.bmap ;;
+    *) map= ;;
+esac
+
+if test -n "$map"; then
+    if setsid cttyhack sh -c '/bin/loadkmap < "$1"' sh "$map"; then
+        log "Keyboard layout: $map"
+    else
+        log "WARNING: keymap load failed"
+    fi
+else
+    log "Keeping current keyboard layout"
+fi
+
+echo
+echo "[1] Guest session"
+echo "[2] ALLELSE login"
+echo "[3] Root maintenance"
+echo "[4] Shutdown"
+printf "Select [1]: "
+
+setsid cttyhack sh -c '
+    stty sane
+    read -r choice || exit 1
+    printf "%s" "$choice" > /run/owner-choice
+' || die menu-input
+
+choice=$(cat /run/owner-choice)
+test -n "$choice" || choice=1
+
+case "$choice" in
+  1)
+    log "Guest session"
+    ;;
+  2)
+    log "ALLELSE authentication"
+    setsid cttyhack login allelse
+    log "ALLELSE session ended"
+    shutdown_clean
+    ;;
+  3)
+    log "Root authentication"
+    setsid cttyhack login root
+    log "Root session ended"
+    shutdown_clean
+    ;;
+  4)
+    shutdown_clean
+    ;;
+  *)
+    die invalid-menu-choice
+    ;;
+esac
+
+mount -t cgroup2 -o nosuid,nodev,noexec none /sys/fs/cgroup || die cgroup2
+cd /sys/fs/cgroup || die cd
+echo '+pids +memory +cpu' >cgroup.subtree_control || die controllers
+mkdir session || die session
+echo 64 >session/pids.max && echo 100663296 >session/memory.max &&
+echo '80000 100000' >session/cpu.max || die limits
+cd /
+mode=interactive
+cg=/sys/fs/cgroup/resident
+mkdir "$cg" && echo 12 >"$cg/pids.max" && echo 33554432 >"$cg/memory.max" &&
+echo '20000 100000' >"$cg/cpu.max" || die resident
+(
+  echo 0 >/sys/fs/cgroup/resident/cgroup.procs || exit 1
+  exec setpriv --nnp su -s /bin/sh catalnid -c 'exec /bin/resident'
+) </dev/null &
+i=0
+until grep -q '@enok.catalnid' /proc/net/unix; do
+  i=$((i+1))
+  test "$i" -lt 6 || die readiness
+  sleep 1
+done
+echo "Hello, other mates!"
+pass=1
+(
+  echo 0 >/sys/fs/cgroup/session/cgroup.procs || exit 1
+  exec setsid cttyhack setpriv --nnp su -s /bin/sh guest -c "/bin/session $mode $pass"
+)
+status=$?
+log "session end ($status)"
+for g in session resident; do
+  echo 1 >"/sys/fs/cgroup/$g/cgroup.kill" || die cleanup
+done
+sleep 1
+sync
+if test -d /work; then umount /work || die loan-unmount; fi
+umount /home || die unmount
+log "MATEHOME clean"
+poweroff -f
+while :; do sleep 60; done

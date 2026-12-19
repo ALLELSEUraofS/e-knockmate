@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd /home/guest
+export HOME=/home/guest PATH=/bin TERM=vt100
+umask 077
+test "$(id -u)" = 1000
+test "$(id -g)" = 1000
+test "$(id -G)" = 1000
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+grep -qx '0::/session' /proc/self/cgroup
+id
+test ! -r /home/catalnid
+test ! -w /home/catalnid
+test ! -w /etc
+test "$(mate ping)" = pong
+mate status
+cat /etc/motd
+exec sh -i

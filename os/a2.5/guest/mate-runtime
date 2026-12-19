@@ -1,0 +1,179 @@
+#!/bin/sh
+set -eu
+
+export PATH=/bin:/usr/bin:/usr/sbin
+umask 077
+
+BB=/bin/busybox
+STORE=/home/root/a24
+IMAGE="$STORE/a24-runtime-final.squashfs"
+TARGET=/opt/runtime
+HASH=/etc/runtime.sha256
+LOOPFILE=/run/mate-runtime.loop
+ENV=/bin/mate-runtime-env
+AI=/bin/mate-runtime-ai
+
+fail() {
+    echo "[runtime] ERROR: $*" >&2
+    exit 1
+}
+
+mounted() {
+    grep -q " $TARGET squashfs " /proc/mounts
+}
+
+root_only() {
+    test "$(id -u)" = 0 || fail "root required"
+}
+
+# Serialize operations through the public manager.
+if test "$(id -u)" = 0; then
+    LOCK=/run/mate-runtime.lock
+    mkdir "$LOCK" || fail "runtime manager locked"
+    trap 'rmdir "$LOCK"' EXIT
+    trap 'exit 1' HUP INT TERM
+fi
+
+case "${1:-status}" in
+    status)
+        if mounted; then
+            echo "A24 runtime: MOUNTED"
+            if test "$(id -u)" = 0; then
+                "$ENV" status
+                "$AI" status
+            fi
+        else
+            echo "A24 runtime: OFFLINE"
+        fi
+        ;;
+
+    mount)
+        root_only
+
+        if mounted; then
+            echo "A24 runtime: already mounted"
+            exit 0
+        fi
+
+        test ! -e "$LOOPFILE" || fail "stale loop state"
+
+        test -d "$STORE" &&
+        test ! -L "$STORE" ||
+            fail "invalid runtime directory"
+
+        test "$(stat -c '%u:%g:%a' "$STORE")" = \
+            "0:0:700" || fail "directory permissions"
+
+        test -f "$IMAGE" &&
+        test ! -L "$IMAGE" ||
+            fail "invalid runtime image"
+
+        test "$(stat -c '%u:%g:%a' "$IMAGE")" = \
+            "0:0:600" || fail "image permissions"
+
+        echo "[runtime] verifying SHA256 ..."
+
+        expected=$(cat "$HASH")
+        actual=$("$BB" sha256sum "$IMAGE")
+        actual=${actual%% *}
+
+        test "$actual" = "$expected" ||
+            fail "SHA256 mismatch"
+
+        echo "[runtime] SHA256 PASS"
+
+        loop=$("$BB" losetup -f) ||
+            fail "no free loop device"
+
+        "$BB" losetup -r "$loop" "$IMAGE" ||
+            fail "loop setup"
+
+        printf '%s\n' "$loop" > "$LOOPFILE"
+
+        if ! mount -t squashfs \
+            -o ro,nodev,nosuid \
+            "$loop" "$TARGET"; then
+            "$BB" losetup -d "$loop" &&
+                rm -f "$LOOPFILE"
+            fail "mount failed"
+        fi
+
+        echo "A24 runtime: MOUNTED"
+        ;;
+
+    check)
+        root_only
+        mounted || fail "runtime offline"
+
+        "$BB" chroot "$TARGET" \
+            /usr/local/bin/mate-core verify
+
+        echo "A24 runtime: VERIFIED"
+        ;;
+
+    prepare)
+        root_only
+        mounted || fail "runtime offline"
+        "$ENV" prepare
+        ;;
+
+    enter)
+        root_only
+        mounted || fail "runtime offline"
+        "$ENV" enter
+        ;;
+
+    start)
+        root_only
+        mounted || fail "runtime offline"
+        "$ENV" prepare
+        "$AI" start
+        ;;
+
+    stop)
+        root_only
+        "$AI" stop
+        ;;
+
+    infer)
+        root_only
+        shift
+        "$AI" infer "$@"
+        ;;
+
+    log)
+        root_only
+        "$AI" log
+        ;;
+
+    release)
+        root_only
+        "$AI" stop
+        "$ENV" release
+        ;;
+
+    umount)
+        root_only
+
+        if mounted; then
+            "$AI" stop || fail "inference stop failed"
+            "$ENV" release || fail "environment busy"
+            umount "$TARGET" ||
+                fail "runtime busy"
+        fi
+
+        if test -f "$LOOPFILE"; then
+            loop=$(cat "$LOOPFILE")
+            "$BB" losetup -d "$loop" ||
+                fail "loop detach"
+            rm -f "$LOOPFILE"
+        fi
+
+        echo "A24 runtime: OFFLINE"
+        ;;
+
+    *)
+        echo "Usage: mate-runtime status|mount|check|prepare|enter|start|stop|infer|log|release|umount"
+        exit 2
+        ;;
+esac

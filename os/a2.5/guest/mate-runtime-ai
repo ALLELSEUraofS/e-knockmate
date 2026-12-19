@@ -1,0 +1,224 @@
+#!/bin/sh
+set -eu
+
+export PATH=/bin:/usr/bin:/usr/sbin
+umask 077
+
+BB=/bin/busybox
+R=/opt/runtime
+D=/run/mate
+KEY="$D/inference.key"
+PIDFILE="$D/server.pid"
+LOG="$D/server.log"
+LOCK=/run/mate-runtime-ai.lock
+KEYTARGET="$R/etc/mate/inference.key"
+
+fail() {
+    echo "[runtime-ai] ERROR: $*" >&2
+    exit 1
+}
+
+key_mounted() {
+    grep -q " $KEYTARGET " /proc/mounts
+}
+
+server_alive() {
+    test -f "$PIDFILE" || return 1
+    pid=$(cat "$PIDFILE")
+
+    case "$pid" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+
+    test "$pid" -gt 1 || return 1
+    test -r "/proc/$pid/comm" || return 1
+    test "$(cat "/proc/$pid/comm")" = llama-server ||
+        return 1
+
+    test "$(readlink "/proc/$pid/root")" = "$R" ||
+        return 1
+
+    kill -0 "$pid" 2>/dev/null
+}
+
+stop_ai() {
+    if server_alive; then
+        kill -TERM "$pid" || return 1
+
+        i=0
+        while server_alive; do
+            i=$((i + 1))
+            test "$i" -lt 60 || return 1
+            sleep 1
+        done
+    elif test -f "$PIDFILE"; then
+        pid=$(cat "$PIDFILE")
+        case "$pid" in
+            ''|*[!0-9]*) return 1 ;;
+        esac
+        test ! -d "/proc/$pid" || return 1
+    fi
+
+    if key_mounted; then
+        umount "$KEYTARGET" || return 1
+    fi
+
+    rm -f "$PIDFILE" "$KEY"
+
+    echo "A24 inference: STOPPED"
+}
+
+start_ai() {
+    if server_alive; then
+        echo "A24 inference: RUNNING"
+        return 0
+    fi
+
+    test -f /run/mate-runtime.prepared ||
+        fail "environment not prepared"
+
+    test ! -e "$PIDFILE" ||
+        fail "stale server state"
+
+    test ! -e "$KEY" ||
+        fail "stale key"
+
+    if key_mounted; then
+        fail "unexpected key mount"
+    fi
+
+    test -f "$KEYTARGET" &&
+    test ! -s "$KEYTARGET" ||
+        fail "invalid key placeholder"
+
+    mkdir -p "$D"
+    chmod 700 "$D"
+
+    trap 'stop_ai || echo "[runtime-ai] rollback incomplete" >&2' EXIT
+    trap 'exit 1' HUP INT TERM
+
+    python3 -I -S -c \
+        'import os; print(os.urandom(32).hex())' \
+        > "$KEY"
+
+    chown 65534:65534 "$KEY"
+    chmod 400 "$KEY"
+
+    mount -o bind "$KEY" "$KEYTARGET"
+
+    "$BB" ip link set lo up
+
+    "$BB" chroot "$R" \
+        /usr/bin/setpriv \
+        --reuid=65534 \
+        --regid=65534 \
+        --clear-groups \
+        --no-new-privs \
+        /usr/local/bin/llama-server \
+        -m /opt/models/deg16/model.gguf \
+        -t "$THREADS" \
+        -c "$CONTEXT" \
+        --parallel 1 \
+        --host 127.0.0.1 \
+        --port 18080 \
+        --alias deg16-base \
+        --api-key-file /etc/mate/inference.key \
+        --cors-origins http://127.0.0.1:18080 \
+        --no-cors-credentials \
+        --no-agent \
+        </dev/null >"$LOG" 2>&1 &
+
+    echo "$!" > "$PIDFILE"
+
+    # Allow chroot/setpriv to complete before checking identity.
+    sleep 2
+
+    i=0
+
+    while :; do
+        server_alive || fail "server exited; inspect $LOG"
+
+        if "$BB" chroot "$R" /usr/bin/python3 -I -c '
+import json
+import urllib.request
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({})
+)
+with opener.open(
+    "http://127.0.0.1:18080/health", timeout=2
+) as r:
+    assert json.load(r)["status"] == "ok"
+' >/dev/null 2>&1; then
+            break
+        fi
+
+        i=$((i + 1))
+        test "$i" -lt 120 ||
+            fail "server readiness timeout"
+
+        sleep 1
+    done
+
+    trap - EXIT HUP INT TERM
+
+    echo "A24 inference: READY"
+}
+
+test "$(id -u)" = 0 || fail "root required"
+
+mkdir "$LOCK" || fail "manager locked"
+trap 'rmdir "$LOCK"' EXIT
+trap 'exit 1' HUP INT TERM
+
+case "${1:-status}" in
+    status)
+        if server_alive; then
+            echo "A24 inference: RUNNING (PID=$pid)"
+        elif test -e "$PIDFILE" ||
+             test -e "$KEY" ||
+             key_mounted; then
+            fail "inconsistent server state"
+        else
+            echo "A24 inference: STOPPED"
+        fi
+        ;;
+
+    start)
+        THREADS=${MATE_THREADS:-4}
+        CONTEXT=${MATE_CONTEXT:-2048}
+
+        case "$THREADS" in
+            1|2|3|4|5|6|7|8) ;;
+            *) fail "invalid thread count" ;;
+        esac
+
+        case "$CONTEXT" in
+            512|1024|2048|4096) ;;
+            *) fail "invalid context size" ;;
+        esac
+        ( start_ai )
+        ;;
+
+    stop)
+        stop_ai || fail "server cleanup incomplete"
+        ;;
+
+    infer)
+        shift
+        server_alive || fail "server offline"
+        test "$#" = 1 || fail "one message required"
+
+        "$BB" chroot "$R" \
+            /usr/local/bin/mate-bridge infer "$1"
+        ;;
+
+    log)
+        test -f "$LOG" || fail "no server log"
+        tail -n 60 "$LOG"
+        ;;
+
+    *)
+        echo "Usage: mate-runtime-ai status|start|stop|infer|log"
+        exit 2
+        ;;
+esac

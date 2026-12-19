@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd /home/catalnid
+export HOME=/home/catalnid
+umask 077
+test "$(id -G)" = 1101
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+grep -qx '0::/resident' /proc/self/cgroup
+test ! -r /home/guest
+test ! -w /etc
+echo start >> "$HOME/boots" || exit 1
+echo "Resident starts: $(wc -l < "$HOME/boots")"
+exec /bin/mate serve

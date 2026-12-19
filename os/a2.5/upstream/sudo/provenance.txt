@@ -1,0 +1,26 @@
+Component: sudo
+Version: 1.9.17p2
+
+Observed signing key fingerprint:
+59D1E9CCBA2B376704FDD35BA9F4C021CEA470FB
+
+Local signature verification: GOOD
+Independent signing key authentication: PENDING
+
+Original compiler: GCC 13.3.0
+Original make: GNU Make 4.3
+
+Target: x86_64-pc-linux-gnu
+
+CFLAGS=-g -O2 -fvisibility=hidden
+CPPFLAGS=-DZLIB_CONST -D_FORTIFY_SOURCE=2
+LDFLAGS=-Wl,--no-undefined -Wl,--enable-new-dtags
+
+Original stage/runtime comparison:
+All six locked binary files identical.
+
+Runtime authentication and sudo:
+Passed A2.5 QEMU regression.
+
+Byte-identical rebuild:
+Not yet verified.
