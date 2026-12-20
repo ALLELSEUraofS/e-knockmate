@@ -73,3 +73,46 @@ GPL-3.0-or-later.
 
 Third-party components retain their original licenses.
 See LICENSE, LICENSES.md and upstream/.
+
+## A2.5-R3 Independent Reasoning
+
+See DESIGN_PHILOSOPHY.md, AGENTS.md, ARCHITECTURE.md, CURRENT_STATUS.md, CHANGELOG.md and reasoning/README.md.
+
+Prepare original dependencies and reasoning-inputs.lock packages. Build as an ordinary user:
+
+    env -u ENOK_AUTH_DIR -u ENOK_OUT_DIR python3 build-reasoning.py
+
+Public authentication remains locked; Guest access is available. For a public image, use an external mode-700 output directory with ENOK_OUT_DIR set consistently for build and image creation.
+
+### Disposable local demonstration
+
+Password: `hogehoge`. Never use on a production or network-exposed system. These commands intentionally refuse existing directories.
+
+    (
+    set -eu
+    umask 077
+    AUTH="$HOME/eknock-demo-auth"
+    mkdir -m 700 "$AUTH"
+    for user in root allelse; do
+        printf '%s\n' hogehoge | openssl passwd -6 -stdin > "$AUTH/$user.hash"
+        chmod 600 "$AUTH/$user.hash"
+    done
+    )
+
+    (
+    set -eu
+    umask 077
+    export ENOK_AUTH_DIR="$HOME/eknock-demo-auth"
+    export ENOK_OUT_DIR="$HOME/eknock-demo-output"
+    mkdir -m 700 "$ENOK_OUT_DIR"
+    python3 build-reasoning.py
+    python3 image.py --serial --mib 512 a25-demo.img
+    )
+
+Never commit authentication files, private initrd files or private disk images.
+
+Inside the guest: `catn status`, `catn ping`, `d17ctl status`, `d17ctl ping`. Authorized administrators may use `sudo d17-service start` and `sudo d17-service stop`.
+
+Every participant is the sovereign of their own domain and an equal diplomatic counterpart. Equality does not imply identical OS permissions.
+
+Hello, other mates!

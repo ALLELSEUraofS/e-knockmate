@@ -1,0 +1,17 @@
+Package: libtinfo6
+Source: ncurses
+Version: 6.5+20250216-2
+Architecture: amd64
+Maintainer: Ncurses Maintainers <ncurses@packages.debian.org>
+Installed-Size: 569
+Depends: libc6 (>= 2.34)
+Breaks: tmux (<< 3.3a-4)
+Section: libs
+Priority: optional
+Multi-Arch: same
+Homepage: https://invisible-island.net/ncurses/
+Description: shared low-level terminfo library for terminal handling
+ The ncurses library routines are a terminal-independent method of
+ updating character screens with reasonable optimization.
+ .
+ This package contains the shared low-level terminfo library.

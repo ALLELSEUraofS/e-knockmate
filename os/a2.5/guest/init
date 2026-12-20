@@ -47,6 +47,8 @@ case " $flags " in
 esac
 prepare guest 1000
 prepare catalnid 1101
+prepare deg16 1116
+prepare deg17 1117
 prepare root 0
 prepare allelse 1001
 
@@ -54,6 +56,12 @@ mkdir -p /run/sudo /run/sudo/ts || die sudo-rundir
 chmod 700 /run/sudo /run/sudo/ts || die sudo-permissions
 
 shutdown_clean(){
+    for g in session deg17 resident; do
+        if test -e "/sys/fs/cgroup/$g/cgroup.kill"; then
+            echo 1 >"/sys/fs/cgroup/$g/cgroup.kill" || die cleanup
+        fi
+    done
+    sleep 1
     /bin/mate-runtime umount || die runtime-unmount
     sync
     if test -d /work; then
@@ -101,6 +109,34 @@ else
 fi
 
 echo
+mount -t cgroup2 -o nosuid,nodev,noexec none /sys/fs/cgroup || die cgroup2
+cd /sys/fs/cgroup || die cd
+echo '+pids +memory +cpu' >cgroup.subtree_control || die controllers
+mkdir session || die session
+echo 64 >session/pids.max && echo 100663296 >session/memory.max &&
+echo '80000 100000' >session/cpu.max || die limits
+cd /
+mode=interactive
+cg=/sys/fs/cgroup/resident
+mkdir "$cg" && echo 12 >"$cg/pids.max" && echo 33554432 >"$cg/memory.max" &&
+echo '20000 100000' >"$cg/cpu.max" || die resident
+(
+  echo 0 >/sys/fs/cgroup/resident/cgroup.procs || exit 1
+  exec setpriv --nnp su -s /bin/sh catalnid -c 'exec /bin/resident'
+) </dev/null &
+i=0
+until grep -q '@enok.catalnid' /proc/net/unix; do
+  i=$((i+1))
+  if test "$i" -ge 6; then
+    log "WARNING: Catalnid unavailable"
+    break
+  fi
+  sleep 1
+done
+if grep -q '@enok.catalnid' /proc/net/unix; then
+    log "Catalnid transport ready (model off)"
+fi
+
 echo "[1] Guest session"
 echo "[2] ALLELSE login"
 echo "[3] Root maintenance"
@@ -119,6 +155,9 @@ test -n "$choice" || choice=1
 case "$choice" in
   1)
     log "Guest session"
+    if test -x /bin/d17-service && ! /bin/d17-service start; then
+        log "WARNING: DEG17 unavailable"
+    fi
     ;;
   2)
     log "ALLELSE authentication"
@@ -140,28 +179,6 @@ case "$choice" in
     ;;
 esac
 
-mount -t cgroup2 -o nosuid,nodev,noexec none /sys/fs/cgroup || die cgroup2
-cd /sys/fs/cgroup || die cd
-echo '+pids +memory +cpu' >cgroup.subtree_control || die controllers
-mkdir session || die session
-echo 64 >session/pids.max && echo 100663296 >session/memory.max &&
-echo '80000 100000' >session/cpu.max || die limits
-cd /
-mode=interactive
-cg=/sys/fs/cgroup/resident
-mkdir "$cg" && echo 12 >"$cg/pids.max" && echo 33554432 >"$cg/memory.max" &&
-echo '20000 100000' >"$cg/cpu.max" || die resident
-(
-  echo 0 >/sys/fs/cgroup/resident/cgroup.procs || exit 1
-  exec setpriv --nnp su -s /bin/sh catalnid -c 'exec /bin/resident'
-) </dev/null &
-i=0
-until grep -q '@enok.catalnid' /proc/net/unix; do
-  i=$((i+1))
-  test "$i" -lt 6 || die readiness
-  sleep 1
-done
-echo "Hello, other mates!"
 pass=1
 (
   echo 0 >/sys/fs/cgroup/session/cgroup.procs || exit 1
@@ -169,13 +186,4 @@ pass=1
 )
 status=$?
 log "session end ($status)"
-for g in session resident; do
-  echo 1 >"/sys/fs/cgroup/$g/cgroup.kill" || die cleanup
-done
-sleep 1
-sync
-if test -d /work; then umount /work || die loan-unmount; fi
-umount /home || die unmount
-log "MATEHOME clean"
-poweroff -f
-while :; do sleep 60; done
+shutdown_clean

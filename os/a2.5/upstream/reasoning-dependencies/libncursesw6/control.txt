@@ -1,0 +1,18 @@
+Package: libncursesw6
+Source: ncurses
+Version: 6.5+20250216-2
+Architecture: amd64
+Maintainer: Ncurses Maintainers <ncurses@packages.debian.org>
+Installed-Size: 419
+Depends: libtinfo6 (= 6.5+20250216-2), libc6 (>= 2.34)
+Recommends: libgpm2
+Section: libs
+Priority: optional
+Multi-Arch: same
+Homepage: https://invisible-island.net/ncurses/
+Description: shared libraries for terminal handling (wide character support)
+ The ncurses library routines are a terminal-independent method of
+ updating character screens with reasonable optimization.
+ .
+ This package contains the shared libraries necessary to run programs
+ compiled with ncursesw, which includes support for wide characters.

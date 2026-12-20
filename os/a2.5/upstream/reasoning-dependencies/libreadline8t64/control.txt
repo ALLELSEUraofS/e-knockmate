@@ -1,0 +1,21 @@
+Package: libreadline8t64
+Source: readline
+Version: 8.2-6
+Architecture: amd64
+Maintainer: Matthias Klose <doko@debian.org>
+Installed-Size: 485
+Depends: readline-common, libc6 (>= 2.38), libtinfo6 (>= 6)
+Breaks: libreadline8 (<< 8.2-6)
+Replaces: libreadline8
+Provides: libreadline8 (= 8.2-6)
+Section: libs
+Priority: optional
+Multi-Arch: same
+Homepage: https://tiswww.case.edu/php/chet/readline/rltop.html
+Description: GNU readline and history libraries, run-time libraries
+ The GNU readline library aids in the consistency of user interface
+ across discrete programs that need to provide a command line
+ interface.
+ .
+ The GNU history library provides a consistent user interface for
+ recalling lines of previously typed input.

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+case "${1:-status}" in
+    status)
+        echo "DEG17 / Independent Reasoning Core v0.1"
+        sudo -u deg17 /bin/id
+        stat -c 'HOME: %u:%g:%a' /home/deg17
+        ;;
+    test)
+        exec sudo -u deg17 /bin/mate-reasoning selftest
+        ;;
+    id)
+        exec sudo -u deg17 /bin/id
+        ;;
+    home)
+        exec sudo -u deg17 /bin/ls -la /home/deg17
+        ;;
+    *)
+        echo "Usage: d17 [status|test|id|home]"
+        exit 2
+        ;;
+esac

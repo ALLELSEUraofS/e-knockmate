@@ -191,6 +191,57 @@ with tempfile.TemporaryDirectory(
     )
     shadow.chmod(0o600)
     (root/'etc/group').write_text('root:x:0:\nallelse:x:1001:\ntty:x:5:\ncatalnid:x:1101:\nguest:x:1000:\n')
+
+    # DEG16: independent reasoning service account.
+    for filename, entry in (
+        ('passwd', 'deg16:!:1116:1116:DEG16:/home/deg16:/bin/false'),
+        ('shadow', 'deg16:!:0:0:99999:7:::'),
+        ('group', 'deg16:x:1116:'),
+    ):
+        account_file = root / 'etc' / filename
+        rows = account_file.read_text().splitlines()
+
+        if any(row.split(':')[0] == 'deg16' for row in rows):
+            raise SystemExit('Duplicate DEG16 account')
+
+        if filename in ('passwd', 'group'):
+            if any(row.split(':')[2] == '1116' for row in rows):
+                raise SystemExit('UID/GID collision: 1116')
+
+        if filename == 'passwd':
+            if any(row.split(':')[3] == '1116' for row in rows):
+                raise SystemExit('GID collision: 1116')
+
+        with account_file.open('a') as f:
+            f.write(entry + '\n')
+
+    # DEG17: independent reasoning service account.
+    for filename, entry in (
+        ('passwd', 'deg17:!:1117:1117:DEG17:/home/deg17:/bin/false'),
+        ('shadow', 'deg17:!:0:0:99999:7:::'),
+        ('group', 'deg17:x:1117:'),
+    ):
+        account_file = root / 'etc' / filename
+        rows = account_file.read_text().splitlines()
+
+        if any(row.split(':')[0] == 'deg17' for row in rows):
+            raise SystemExit('Duplicate DEG17 account')
+
+        if filename in ('passwd', 'group'):
+            if any(row.split(':')[2] == '1117' for row in rows):
+                raise SystemExit('UID/GID collision: 1117')
+
+        if filename == 'passwd':
+            if any(row.split(':')[3] == '1117' for row in rows):
+                raise SystemExit('GID collision: 1117')
+
+        with account_file.open('a') as f:
+            f.write(entry + '\n')
+
+    false_bin = root / 'bin/false'
+    if not false_bin.exists():
+        false_bin.symlink_to('busybox')
+
     (root/'etc/os-release').write_text('NAME="e-Knockmate"\nID=enok\nVERSION_ID="a2.5"\n')
     (root/'etc/motd').write_text('A2.5 | persistent home | on-demand runtime\nTry: mate status ; mate ping ; id ; cat /etc/os-release ; ls /opt/mates ; free\nType exit to shut down. A2 READY\n')
     home_id = out/'home-id'

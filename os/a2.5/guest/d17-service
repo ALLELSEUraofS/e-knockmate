@@ -1,0 +1,61 @@
+#!/bin/sh
+set -eu
+
+export PATH=/bin:/usr/bin:/usr/sbin
+cg=/sys/fs/cgroup/deg17
+
+test "$(id -u)" = 0 || exit 1
+
+ready(){
+    /bin/d17ctl ping >/dev/null 2>&1
+}
+
+case "${1:-status}" in
+    status)
+        exec /bin/d17ctl status
+        ;;
+    start)
+        ready && exit 0
+
+        mkdir "$cg" || exit 1
+
+        echo 16 >"$cg/pids.max"
+        echo 67108864 >"$cg/memory.max"
+        echo '40000 100000' >"$cg/cpu.max"
+
+        (
+            echo 0 >"$cg/cgroup.procs" || exit 1
+            exec setpriv --nnp su -s /bin/sh deg17 \
+                -c 'exec /bin/deg17-resident'
+        ) </dev/null >/dev/null 2>&1 &
+
+        i=0
+        until ready; do
+            i=$((i+1))
+            if test "$i" -ge 6; then
+                echo 1 >"$cg/cgroup.kill"
+                echo "DEG17 startup failed" >&2
+                exit 1
+            fi
+            sleep 1
+        done
+
+        echo "DEG17 Core: READY"
+        ;;
+    stop)
+        if test -d "$cg"; then
+            echo 1 >"$cg/cgroup.kill"
+            i=0
+            until rmdir "$cg" 2>/dev/null; do
+                i=$((i+1))
+                test "$i" -lt 6 || exit 1
+                sleep 1
+            done
+        fi
+        echo "DEG17 Core: STOPPED"
+        ;;
+    *)
+        echo "Usage: d17-service start|stop|status"
+        exit 2
+        ;;
+esac

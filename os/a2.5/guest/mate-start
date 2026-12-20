@@ -1,0 +1,32 @@
+#!/bin/sh
+
+echo
+echo "e-Knockmate / AI Startup"
+echo
+echo "CATALNID Transport:"
+/bin/mate status || echo "OFFLINE"
+echo
+echo "[0] OS only"
+echo "[1] CATALNID Model (not implemented)"
+echo "[2] DEG17 Core"
+echo "[3] Both (not implemented)"
+echo "[4] DEG16 Training (empty)"
+printf "Select [0]: "
+
+read -r choice || exit 0
+
+case "$choice" in
+    2)
+        sudo /bin/d17-service start ||
+            echo "DEG17 unavailable"
+        ;;
+    1|3|4)
+        echo "Not implemented yet."
+        ;;
+    ""|0)
+        echo "OS only"
+        ;;
+    *)
+        echo "Invalid selection. OS only."
+        ;;
+esac

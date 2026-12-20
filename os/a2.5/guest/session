@@ -13,7 +13,10 @@ id
 test ! -r /home/catalnid
 test ! -w /home/catalnid
 test ! -w /etc
-test "$(mate ping)" = pong
-mate status
+if test "$(mate ping)" = pong; then
+    mate status || echo "Catalnid status unavailable"
+else
+    echo "WARNING: Catalnid transport unavailable"
+fi
 cat /etc/motd
 exec sh -i

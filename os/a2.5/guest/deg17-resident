@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+
+export HOME=/home/deg17
+export PATH=/bin
+umask 077
+
+cd "$HOME"
+
+test "$(id -u)" = 1117
+test "$(id -g)" = 1117
+test "$(id -G)" = 1117
+
+grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
+grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+grep -qx '0::/deg17' /proc/self/cgroup
+
+test ! -r /home/catalnid
+test ! -r /home/deg16
+test ! -r /home/allelse
+test ! -w /etc
+
+exec /bin/python3 -B /opt/reasoning/deg17d.py

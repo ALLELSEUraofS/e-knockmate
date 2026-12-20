@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+case "${1:-status}" in
+    status)
+        echo "Catalnid / Resident Service"
+        exec /bin/mate status
+        ;;
+    ping)
+        exec /bin/mate ping
+        ;;
+    id)
+        exec sudo -u catalnid /bin/id
+        ;;
+    home)
+        exec sudo -u catalnid /bin/ls -la /home/catalnid
+        ;;
+    *)
+        echo "Usage: catn [status|ping|id|home]"
+        exit 2
+        ;;
+esac
